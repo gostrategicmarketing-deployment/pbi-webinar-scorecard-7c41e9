@@ -288,6 +288,28 @@ footer { border-top: 1px solid var(--line); padding-block: 22px 40px; font-size:
     <div class="card"><div class="leak" id="leak"></div></div>
   </section>
 
+  <section id="hours">
+    <h2>Cost per call and per sale by hours worked</h2>
+    <p class="sub">Grouped by each registrant's answer to "How many hours a week are you currently working in your photography business?" Meta cannot target by that answer, so each ad's spend in a webinar week is split evenly across the people it brought in. Finished webinars only. Purchase counts are small, so one sale moves cost per purchase a lot.</p>
+    <div class="card">
+      <div class="controls">
+        <div class="seg" id="seg-hperiod" role="group" aria-label="Period">
+          <button type="button" data-v="last4" aria-pressed="true">Last 4 webinars</button>
+          <button type="button" data-v="all" aria-pressed="false">Since Aug 17</button>
+        </div>
+      </div>
+      <div class="tbl short">
+        <table id="htbl">
+          <thead><tr>
+            <th class="l">Hours a week in the business</th><th>Registrants</th><th>Share</th><th>Spend</th><th>Cost per registrant</th>
+            <th>Booked calls</th><th>Booked per registrant</th><th>Cost per booked call</th><th>Purchases</th><th>Cost per purchase</th><th>Contract value</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section id="all">
     <h2>Every creative</h2>
     <p class="sub">A creative is every ad that ran the same video or image, added up across ad sets and campaigns. Rows under 15 registrants are grey: one or two people swing their rates.</p>
@@ -379,6 +401,7 @@ footer { border-top: 1px solid var(--line); padding-block: 22px 40px; font-size:
       <p><b>Call held and purchase.</b> From the GoHighLevel Closer Pipeline. A call counts as held once the booker's deal has moved past scheduled, no-show or reschedule. A purchase is a closed-won deal, dated when it was won and valued at its contract value; a buyer tagged as a Boutique Breakthrough purchase but missing from the pipeline is still counted.</p>
       <p><b>Spend.</b> Meta's spend per ad, hour by hour, from noon Central on the Monday before each webinar to noon Central on webinar day. Lead-form spend is spend in the lead-ad campaigns.</p>
       <p><b>What it cannot see.</b> A booking or purchase made under a different email than the registration cannot be tied to an ad, so these counts are a floor. The newest finished webinar keeps collecting bookings for about a week.</p>
+      <p><b>Hours worked.</b> The registrant's answer on their webinar sign-up (website form or Meta lead form) to how many hours a week they work in their photography business. Spend per group is each ad's weekly spend split evenly across the people that ad brought in.</p>
       <p><b>Retired creatives</b> stay in the table for the record with a Retired label. They are switched off on purpose and are never ranked as winners.</p>
     </div>
   </section>
@@ -577,6 +600,22 @@ footer { border-top: 1px solid var(--line); padding-block: 22px 40px; font-size:
   $('#wk').addEventListener('change', drawWeek);
   drawWeek();
 
+  // By hours worked
+  let hp = 'last4';
+  const drawHours = () => {
+    const rows = (D.hours || []).filter((r) => r.period === hp);
+    $('#htbl tbody').innerHTML = rows.map((r) => `<tr><td class="l">${esc(r.hours)}</td><td>${n(r.registrants)}</td><td>${pct(r.share)}</td>
+      <td>${money(r.spend)}</td><td>${money(r.cost_per_reg)}</td><td>${n(r.booked)}</td><td>${pct(r.book_rate)}</td><td>${money(r.cost_per_booked)}</td>
+      <td>${n(r.purchases)}</td><td>${money(r.cost_per_purchase)}</td><td>${money(r.revenue)}</td></tr>`).join('')
+      || '<tr><td class="l" colspan="11">No survey answers yet.</td></tr>';
+  };
+  document.querySelectorAll('#seg-hperiod button').forEach((b) => b.addEventListener('click', () => {
+    hp = b.dataset.v;
+    document.querySelectorAll('#seg-hperiod button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+    drawHours();
+  }));
+  drawHours();
+
   // Sales
   $('#stbl tbody').innerHTML = D.sales.map((r) => `<tr><td class="l">${day(r.close)}</td><td>${money(r.amount)}</td><td class="l">${esc(r.plan)}</td>
     <td class="l nm">${esc(r.creative)}</td><td class="l">${esc(r.path)}</td><td class="l">${day(r.webinar)}</td><td class="l">${esc(r.attended)}</td><td class="l">${esc(r.booked)}</td><td class="l">${esc(r.held)}</td></tr>`).join('')
@@ -607,6 +646,7 @@ def main():
         "week_creatives": [{k: r[k] for k in keep if k in r} | {"webinar": r["webinar"]}
                            for r in load("week_creatives")],
         "sales": load("sales"),
+        "hours": load("hours") if (HERE / "out" / "hours.json").exists() else [],
         "thumbs": fetch_thumbs(score, latest["ads"], site),
     }
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")

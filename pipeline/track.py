@@ -62,6 +62,10 @@ F_CLOSE = "M3nXNgDc6mkCuPUwV1HR"
 F_PLAN = "uLotw7jRnZDVYdp3oz91"
 BOOKED_SUFFIXES = ("booked-call", "webinar-booked-call", "webinar-ppa-booked")
 PURCHASE_TAG = "bb purchased"
+# "How many hours a week are you currently working in your photography business?"
+# Website form field id; the Meta lead form sends it as a field_data question (Phil 2026-12-02).
+F_HOURS = "zWC1SLgWXHLu5yWhCKkr"
+HOURS_BUCKETS = ("0-10", "11-30", "31+")
 CLOSER_PIPELINE = "thjmVh2DeUQlBhNUOCp0"   # "02: Closer Pipeline"
 PPA_SOURCE = "Webinar PPA Calendar"
 NOT_HELD = {"no show/cancel", "needs reschedule", "scheduled-call"}
@@ -111,6 +115,25 @@ def tagged(tag):
     return [c for c in out if tag.lower() in c["tags"]]
 
 
+def hours_answer(s):
+    """The survey's hours-per-week answer on one submission, as a bucket, or None."""
+    o = s.get("others") or {}
+    vals = [o.get(F_HOURS)]
+    vals += [f.get("field_value") for f in o.get("customFields") or [] if f.get("id") == F_HOURS]
+    det = o.get("facebookLeadSubmissionDetails") or {}
+    vals += [(f.get("values") or [None])[0] for f in det.get("field_data") or []
+             if "hours" in str(f.get("name", "")).lower()]
+    for v in vals:
+        v = str(v or "").lower().replace("_", " ").replace("\u2013", "-").strip()
+        if v.startswith("0-10"):
+            return "0-10"
+        if v.startswith("11-30"):
+            return "11-30"
+        if v.startswith("31"):
+            return "31+"
+    return None
+
+
 def submission_row(s):
     """One opt-in reduced to contact, time, path and ad. Names, emails, phones dropped."""
     o = s.get("others") or {}
@@ -131,7 +154,7 @@ def submission_row(s):
     else:
         path = "Other funnel"
     return {"c": s.get("contactId"), "t": s.get("createdAt"), "ad": ad and str(ad),
-            "path": path, "funnel": funnel, "campaign": campaign,
+            "path": path, "funnel": funnel, "campaign": campaign, "hours": hours_answer(s),
             "webinar": path == "Website" or (is_fb and "webinar" in campaign.lower())}
 
 
@@ -341,6 +364,12 @@ def build():
     for o in opps:
         opp_by_c[o["c"]].append(o)
 
+    def hours_for(cid, by):
+        """The person's latest hours answer on or before `by`, else their first one after."""
+        xs = [(parse_t(s["t"]), s["hours"]) for s in by_contact.get(cid, []) if s.get("hours")]
+        before = [h for t, h in xs if t <= by]
+        return before[-1] if before else (xs[0][1] if xs else None)
+
     def held(cid):
         st = [o["stage"] for o in opp_by_c.get(cid, [])]
         return bool(st) and any(x not in NOT_HELD for x in st)
@@ -378,7 +407,7 @@ def build():
             else:
                 src, ad, path = "No opt-in on record", None, "Unknown"
             regs.append({"c": c["id"], "webinar": d.isoformat(), "src": src, "ad": ad,
-                         "path": path, "attended": c["id"] in att, "booked": c["id"] in booked,
+                         "path": path, "hours": hours_for(c["id"], closed), "attended": c["id"] in att, "booked": c["id"] in booked,
                          "held": c["id"] in booked and held(c["id"])})
         spend = spend_by_ad(opened, closed, now)
         weeks.append({"webinar": d.isoformat(), "opened": opened.isoformat(),
@@ -432,7 +461,7 @@ def build():
         if prior:
             r = max(prior, key=lambda r: r["webinar"])
             sale = {"route": "Webinar", "webinar": r["webinar"], "ad": r["ad"], "src": r["src"],
-                    "path": r["path"], "attended": r["attended"], "booked": r["booked"] or b["id"] in opp_by_c}
+                    "path": r["path"], "hours": r.get("hours"), "attended": r["attended"], "booked": r["booked"] or b["id"] in opp_by_c}
         else:
             paid = [s for s in by_contact.get(b["id"], [])
                     if s["ad"] and parse_t(s["t"]).date() <= cd]

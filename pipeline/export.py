@@ -6,6 +6,7 @@ Turn data/latest.json (from track.py) into the four row files the scorecard page
   out/weeks.json           one row per webinar
   out/week_creatives.json  one row per webinar x creative x path
   out/sales.json           one row per purchase by a webinar-ad registrant, credited to that ad
+  out/hours.json           one row per period x survey answer (hours a week in the business)
 
 A creative is every ad that ran the same uploaded video or image hash, so copies of one
 creative across ad sets add up (the JOM4 dashboard's rule). Path is where the person
@@ -178,9 +179,59 @@ def main():
             "via": s.get("via", ""),
         })
 
+    # By survey answer: "How many hours a week are you currently working in your photography
+    # business?" (Phil 2026-12-02). Meta cannot target by hours, so each ad's spend in a webinar
+    # is split evenly over the registrants that ad brought in that week; spend on ads that
+    # brought in nobody is spread in proportion, so each period's spend adds up to the weekly
+    # table. Completed webinars only (an open week has no calls yet).
+    order = ("0-10", "11-30", "31+", None)
+    hours_rows = []
+    for pname, wks in periods.items():
+        t = {h: Counter() for h in order}
+        for w in weeks:
+            if w["webinar"] not in wks:
+                continue
+            mine = [r for r in regs if r["webinar"] == w["webinar"] and r["ad"]]
+            per_ad = Counter(r["ad"] for r in mine)
+            cost = Counter()
+            for ad, v in w["spend_by_ad"].items():
+                if per_ad.get(ad):
+                    for r in mine:
+                        if r["ad"] == ad:
+                            cost[r.get("hours")] += v / per_ad[ad]
+            alloc = sum(cost.values())
+            for h in order:
+                t[h]["spend"] += cost[h] * (w["spend"] / alloc) if alloc else 0
+            for r in mine:
+                c = t[r.get("hours")]
+                c["registrants"] += 1
+                c["booked"] += r["booked"]
+                c["held"] += r.get("held", False)
+        for sl in web_sales:
+            if sl["webinar"] in wks:
+                t[sl.get("hours")]["purchases"] += 1
+                t[sl.get("hours")]["revenue"] += sl["amount"]
+        n_all = sum(t[h]["registrants"] for h in order)
+        for h in order:
+            c = t[h]
+            if h is None and not c["registrants"]:
+                continue
+            sp = round(c["spend"], 2)
+            hours_rows.append({
+                "key": f"{pname}|{h or 'none'}", "period": pname,
+                "hours": f"{h} hours a week" if h else "No answer",
+                "registrants": c["registrants"], "share": ratio(c["registrants"], n_all),
+                "spend": sp, "cost_per_reg": money(sp, c["registrants"]),
+                "booked": c["booked"], "book_rate": ratio(c["booked"], c["registrants"]),
+                "cost_per_booked": money(sp, c["booked"]), "held": c["held"],
+                "purchases": c["purchases"], "revenue": round(c["revenue"], 2),
+                "cost_per_purchase": money(sp, c["purchases"]),
+            })
+
     OUT.mkdir(exist_ok=True)
     for name, rows in (("scorecard", scorecard), ("weeks", week_rows),
-                       ("week_creatives", week_creatives), ("sales", sale_rows)):
+                       ("week_creatives", week_creatives), ("sales", sale_rows),
+                       ("hours", hours_rows)):
         (OUT / f"{name}.json").write_text(json.dumps(rows))
         print(f"  out/{name}.json: {len(rows)} rows")
     return {"generated": d["generated"], "last4": sorted(periods["last4"])}
